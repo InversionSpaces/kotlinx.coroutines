@@ -28,7 +28,7 @@ private class ThreadState(@JvmField val context: CoroutineContext, n: Int) {
 // Counts ThreadContextElements in the context
 // Any? here is Int | ThreadContextElement (when count is one)
 private val countAll =
-    fun (countOrElement: Any?, element: CoroutineContext.Element): Any? {
+    fun(countOrElement: Any?, element: CoroutineContext.Element): Any? {
         if (element is ThreadContextElement<*>) {
             val inCount = countOrElement as? Int ?: 1
             return if (inCount == 0) element else inCount + 1
@@ -38,14 +38,14 @@ private val countAll =
 
 // Find one (first) ThreadContextElement in the context, it is used when we know there is exactly one
 private val findOne =
-    fun (found: ThreadContextElement<*>?, element: CoroutineContext.Element): ThreadContextElement<*>? {
+    fun(found: ThreadContextElement<*>?, element: CoroutineContext.Element): ThreadContextElement<*>? {
         if (found != null) return found
         return element as? ThreadContextElement<*>
     }
 
 // Updates state for ThreadContextElements in the context using the given ThreadState
 private val updateState =
-    fun (state: ThreadState, element: CoroutineContext.Element): ThreadState {
+    fun(state: ThreadState, element: CoroutineContext.Element): ThreadState {
         if (element is ThreadContextElement<*>) {
             state.append(element, element.updateThreadContext(state.context))
         }
@@ -67,6 +67,7 @@ internal fun updateThreadContext(context: CoroutineContext, countOrElement: Any?
             // slow path for multiple active ThreadContextElements, allocates ThreadState for multiple old values
             context.fold(ThreadState(context, countOrElement), updateState)
         }
+
         else -> {
             // fast path for one ThreadContextElement (no allocations, no additional context scan)
             @Suppress("UNCHECKED_CAST")
@@ -83,6 +84,7 @@ internal fun restoreThreadContext(context: CoroutineContext, oldState: Any?) {
             // slow path with multiple stored ThreadContextElements
             oldState.restore(context)
         }
+
         else -> {
             // fast path for one ThreadContextElement, but need to find it
             @Suppress("UNCHECKED_CAST")
@@ -92,9 +94,20 @@ internal fun restoreThreadContext(context: CoroutineContext, oldState: Any?) {
     }
 }
 
+internal fun <R> runInScopes(context: CoroutineContext, block: () -> R): R {
+    // TODO: very suboptimal code
+    val wrapped = context.fold(block) { callable, element ->
+        if (element is ScopeContextElement) {
+            { element.runInScope(context, callable) }
+        } else callable
+    }
+    return wrapped()
+}
+
 // top-level data class for a nicer out-of-the-box toString representation and class name
 @PublishedApi
-internal data class ThreadLocalKey(private val threadLocal: ThreadLocal<*>) : CoroutineContext.Key<ThreadLocalElement<*>>
+internal data class ThreadLocalKey(private val threadLocal: ThreadLocal<*>) :
+    CoroutineContext.Key<ThreadLocalElement<*>>
 
 @PublishedApi
 internal class ThreadLocalElement<T>(

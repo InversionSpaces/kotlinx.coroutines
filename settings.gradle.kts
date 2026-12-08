@@ -36,6 +36,7 @@ module("kotlinx-coroutines-bom")
 
 module("integration/kotlinx-coroutines-guava")
 module("integration/kotlinx-coroutines-jdk8")
+module("integration/kotlinx-coroutines-jdk25")
 module("integration/kotlinx-coroutines-slf4j")
 module("integration/kotlinx-coroutines-play-services")
 

@@ -99,32 +99,37 @@ private fun foldCopies(originalContext: CoroutineContext, appendContext: Corouti
 /**
  * Executes a block using a given coroutine context.
  */
-internal actual inline fun <T> withCoroutineContext(context: CoroutineContext, countOrElement: Any?, block: () -> T): T {
-    val oldValue = updateThreadContext(context, countOrElement)
-    try {
-        return block()
-    } finally {
-        restoreThreadContext(context, oldValue)
+internal actual inline fun <T> withCoroutineContext(context: CoroutineContext, countOrElement: Any?, crossinline block: () -> T): T {
+    return runInScopes(context) {
+        val oldValue = updateThreadContext(context, countOrElement)
+        try {
+            block()
+        } finally {
+            restoreThreadContext(context, oldValue)
+        }
     }
 }
 
 /**
  * Executes a block using a context of a given continuation.
  */
-internal actual inline fun <T> withContinuationContext(continuation: Continuation<*>, countOrElement: Any?, block: () -> T): T {
+internal actual inline fun <T> withContinuationContext(continuation: Continuation<*>, countOrElement: Any?, crossinline block: () -> T): T {
     val context = continuation.context
-    val oldValue = updateThreadContext(context, countOrElement)
-    val undispatchedCompletion = if (oldValue !== NO_THREAD_ELEMENTS) {
-        // Only if some values were replaced we'll go to the slow path of figuring out where/how to restore them
-        continuation.updateUndispatchedCompletion(context, oldValue)
-    } else {
-        null // fast path -- don't even try to find undispatchedCompletion as there's nothing to restore in the context
-    }
-    try {
-        return block()
-    } finally {
-        if (undispatchedCompletion == null || undispatchedCompletion.clearThreadContext()) {
-            restoreThreadContext(context, oldValue)
+    return runInScopes(context) {
+        val oldValue = updateThreadContext(context, countOrElement)
+        val undispatchedCompletion = if (oldValue !== NO_THREAD_ELEMENTS) {
+            // Only if some values were replaced we'll go to the slow path of figuring out where/how to restore them
+            continuation.updateUndispatchedCompletion(context, oldValue)
+        } else {
+            null // fast path -- don't even try to find undispatchedCompletion as there's nothing to restore in the context
+        }
+
+        try {
+            block()
+        } finally {
+            if (undispatchedCompletion == null || undispatchedCompletion.clearThreadContext()) {
+                restoreThreadContext(context, oldValue)
+            }
         }
     }
 }

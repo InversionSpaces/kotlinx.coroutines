@@ -46,6 +46,7 @@ val androidNonCompatibleProjects = setOf(
     "kotlinx-coroutines-javafx",
     "kotlinx-coroutines-jdk8",
     "kotlinx-coroutines-jdk9",
+    "kotlinx-coroutines-jdk25",
     "kotlinx-coroutines-reactor",
     "kotlinx-coroutines-test"
 )
