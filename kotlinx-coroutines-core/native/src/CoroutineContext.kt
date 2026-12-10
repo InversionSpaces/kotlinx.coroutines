@@ -45,6 +45,8 @@ internal actual inline fun <T> withContinuationContext(continuation: Continuatio
 internal actual fun Continuation<*>.toDebugString(): String = toString()
 internal actual val CoroutineContext.coroutineName: String? get() = null // not supported on native
 
+internal actual inline fun <T> deferredResumeBoundary(block: () -> T): T = block()
+
 internal actual class UndispatchedCoroutine<in T> actual constructor(
     context: CoroutineContext,
     uCont: Continuation<T>

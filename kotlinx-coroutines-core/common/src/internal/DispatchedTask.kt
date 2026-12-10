@@ -76,35 +76,37 @@ internal abstract class DispatchedTask<in T> internal constructor(
 
     final override fun run() {
         assert { resumeMode != MODE_UNINITIALIZED } // should have been set before dispatching
-        try {
-            val delegate = delegate as DispatchedContinuation<T>
-            val continuation = delegate.continuation
-            withContinuationContext(continuation, delegate.countOrElement) {
-                val context = continuation.context
-                val state = takeState() // NOTE: Must take state in any case, even if cancelled
-                val exception = getExceptionalResult(state)
-                /*
+        deferredResumeBoundary {
+            try {
+                val delegate = delegate as DispatchedContinuation<T>
+                val continuation = delegate.continuation
+                withContinuationContext(continuation, delegate.countOrElement) {
+                    val context = continuation.context
+                    val state = takeState() // NOTE: Must take state in any case, even if cancelled
+                    val exception = getExceptionalResult(state)
+                    /*
                  * Check whether continuation was originally resumed with an exception.
                  * If so, it dominates cancellation, otherwise the original exception
                  * will be silently lost.
                  */
-                val job = if (exception == null && resumeMode.isCancellableMode) context[Job] else null
-                if (job != null && !job.isActive) {
-                    val cause = job.getCancellationException()
-                    cancelCompletedResult(state, cause)
-                    continuation.resumeWithStackTrace(cause)
-                } else {
-                    if (exception != null) {
-                        continuation.resumeWithException(exception)
+                    val job = if (exception == null && resumeMode.isCancellableMode) context[Job] else null
+                    if (job != null && !job.isActive) {
+                        val cause = job.getCancellationException()
+                        cancelCompletedResult(state, cause)
+                        continuation.resumeWithStackTrace(cause)
                     } else {
-                        continuation.resume(getSuccessfulResult(state))
+                        if (exception != null) {
+                            continuation.resumeWithException(exception)
+                        } else {
+                            continuation.resume(getSuccessfulResult(state))
+                        }
                     }
                 }
+            } catch (e: DispatchException) {
+                handleCoroutineException(delegate.context, e.cause)
+            } catch (e: Throwable) {
+                handleFatalException(e)
             }
-        } catch (e: DispatchException) {
-            handleCoroutineException(delegate.context, e.cause)
-        } catch (e: Throwable) {
-            handleFatalException(e)
         }
     }
 
@@ -149,7 +151,13 @@ internal fun <T> DispatchedTask<T>.dispatch(mode: Int) {
     } else {
         // delegate is coming from 3rd-party interceptor implementation (and does not support cancellation)
         // or undispatched mode was requested
-        resume(delegate, undispatched)
+        if (undispatched) {
+            deferredResumeBoundary {
+                resume(delegate, undispatched)
+            }
+        } else {
+            resume(delegate, undispatched)
+        }
     }
 }
 
@@ -181,21 +189,23 @@ internal inline fun DispatchedTask<*>.runUnconfinedEventLoop(
     eventLoop: EventLoop,
     block: () -> Unit
 ) {
-    eventLoop.incrementUseCount(unconfined = true)
-    try {
-        block()
-        while (true) {
-            // break when all unconfined continuations where executed
-            if (!eventLoop.processUnconfinedEvent()) break
-        }
-    } catch (e: Throwable) {
-        /*
+    deferredResumeBoundary {
+        eventLoop.incrementUseCount(unconfined = true)
+        try {
+            block()
+            while (true) {
+                // break when all unconfined continuations where executed
+                if (!eventLoop.processUnconfinedEvent()) break
+            }
+        } catch (e: Throwable) {
+            /*
          * This exception doesn't happen normally, only if we have a bug in implementation.
          * Report it as a fatal exception.
          */
-        handleFatalException(e)
-    } finally {
-        eventLoop.decrementUseCount(unconfined = true)
+            handleFatalException(e)
+        } finally {
+            eventLoop.decrementUseCount(unconfined = true)
+        }
     }
 }
 

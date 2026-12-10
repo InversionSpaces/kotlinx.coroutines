@@ -46,6 +46,11 @@ public actual fun CoroutineContext.newCoroutineContext(addedContext: CoroutineCo
 private fun CoroutineContext.hasCopyableElements(): Boolean =
     fold(false) { result, it -> result || it is CopyableThreadContextElement<*> }
 
+private fun CoroutineContext.lacksScopeKeysOf(other: CoroutineContext): Boolean =
+    other.fold(false) { acc, element ->
+        if (!acc && element is ScopeContextElement) this[element.key] == null else acc
+    }
+
 /**
  * Folds two contexts properly applying [CopyableThreadContextElement] rules when necessary.
 
@@ -57,7 +62,11 @@ private fun CoroutineContext.hasCopyableElements(): Boolean =
  *   but those that only the left context has are not copied but added to the resulting context as is.
  * - Every non-CTCE is added to the resulting context as is.
  */
-private fun foldCopies(originalContext: CoroutineContext, appendContext: CoroutineContext, isNewCoroutine: Boolean): CoroutineContext {
+private fun foldCopies(
+    originalContext: CoroutineContext,
+    appendContext: CoroutineContext,
+    isNewCoroutine: Boolean
+): CoroutineContext {
     // Do we have something to copy left-hand side?
     val hasElementsLeft = originalContext.hasCopyableElements()
     val hasElementsRight = appendContext.hasCopyableElements()
@@ -99,7 +108,11 @@ private fun foldCopies(originalContext: CoroutineContext, appendContext: Corouti
 /**
  * Executes a block using a given coroutine context.
  */
-internal actual inline fun <T> withCoroutineContext(context: CoroutineContext, countOrElement: Any?, crossinline block: () -> T): T {
+internal actual inline fun <T> withCoroutineContext(
+    context: CoroutineContext,
+    countOrElement: Any?,
+    crossinline block: () -> T
+): T {
     return runInScopes(context) {
         val oldValue = updateThreadContext(context, countOrElement)
         try {
@@ -113,7 +126,11 @@ internal actual inline fun <T> withCoroutineContext(context: CoroutineContext, c
 /**
  * Executes a block using a context of a given continuation.
  */
-internal actual inline fun <T> withContinuationContext(continuation: Continuation<*>, countOrElement: Any?, crossinline block: () -> T): T {
+internal actual inline fun <T> withContinuationContext(
+    continuation: Continuation<*>,
+    countOrElement: Any?,
+    crossinline block: () -> T
+): T {
     val context = continuation.context
     return runInScopes(context) {
         val oldValue = updateThreadContext(context, countOrElement)
@@ -134,7 +151,20 @@ internal actual inline fun <T> withContinuationContext(continuation: Continuatio
     }
 }
 
-internal fun Continuation<*>.updateUndispatchedCompletion(context: CoroutineContext, oldValue: Any?): UndispatchedCoroutine<*>? {
+internal actual inline fun <T> deferredResumeBoundary(block: () -> T): T {
+    val oldDeferred = deferredResume.get() ?: return block()
+    deferredResume.remove()
+    try {
+        return block()
+    } finally {
+        deferredResume.set(oldDeferred)
+    }
+}
+
+internal fun Continuation<*>.updateUndispatchedCompletion(
+    context: CoroutineContext,
+    oldValue: Any?
+): UndispatchedCoroutine<*>? {
     if (this !is CoroutineStackFrame) return null
     /*
      * Fast-path to detect whether we have undispatched coroutine at all in our stack.
@@ -169,13 +199,13 @@ internal tailrec fun CoroutineStackFrame.undispatchedCompletion(): UndispatchedC
  * Marker indicating that [UndispatchedCoroutine] exists somewhere up in the stack.
  * Used as a performance optimization to avoid stack walking where it is not necessary.
  */
-private object UndispatchedMarker: CoroutineContext.Element, CoroutineContext.Key<UndispatchedMarker> {
+private object UndispatchedMarker : CoroutineContext.Element, CoroutineContext.Key<UndispatchedMarker> {
     override val key: CoroutineContext.Key<*>
         get() = this
 }
 
 // Used by withContext when context changes, but dispatcher stays the same
-internal actual class UndispatchedCoroutine<in T>actual constructor (
+internal actual class UndispatchedCoroutine<in T> actual constructor(
     context: CoroutineContext,
     uCont: Continuation<T>
 ) : ScopeCoroutine<T>(if (context[UndispatchedMarker] == null) context + UndispatchedMarker else context, uCont) {
@@ -279,6 +309,14 @@ internal actual class UndispatchedCoroutine<in T>actual constructor (
         clearThreadLocal()
         // resume undispatched -- update context but stay on the same dispatcher
         val result = recoverResult(state, uCont)
+        if (uCont.context.lacksScopeKeysOf(context)) {
+            val submitted = submitDeferredResume {
+                withContinuationContext(uCont, null) {
+                    uCont.resumeWith(result)
+                }
+            }
+            if (submitted) return
+        }
         withContinuationContext(uCont, null) {
             uCont.resumeWith(result)
         }
@@ -294,12 +332,13 @@ internal actual class UndispatchedCoroutine<in T>actual constructor (
     }
 }
 
-internal actual val CoroutineContext.coroutineName: String? get() {
-    if (!DEBUG) return null
-    val coroutineId = this[CoroutineId] ?: return null
-    val coroutineName = this[CoroutineName]?.name ?: "coroutine"
-    return "$coroutineName#${coroutineId.id}"
-}
+internal actual val CoroutineContext.coroutineName: String?
+    get() {
+        if (!DEBUG) return null
+        val coroutineId = this[CoroutineId] ?: return null
+        val coroutineName = this[CoroutineName]?.name ?: "coroutine"
+        return "$coroutineName#${coroutineId.id}"
+    }
 
 private const val DEBUG_THREAD_NAME_SEPARATOR = " @"
 
@@ -311,6 +350,7 @@ internal data class CoroutineId(
 ) : ThreadContextElement<String>, AbstractCoroutineContextElement(CoroutineId) {
     // Used by the IDEA debugger via reflection and must be kept binary-compatible, see KTIJ-24102
     companion object Key : CoroutineContext.Key<CoroutineId>
+
     override fun toString(): String = "CoroutineId($id)"
 
     override fun updateThreadContext(context: CoroutineContext): String {

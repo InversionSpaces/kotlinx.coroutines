@@ -101,7 +101,9 @@ internal fun <R> runInScopes(context: CoroutineContext, block: () -> R): R {
             { element.runInScope(context, callable) }
         } else callable
     }
-    return wrapped()
+
+    if (wrapped === block) return wrapped()
+    return possibleDeferredResumeOwner { wrapped() }
 }
 
 // top-level data class for a nicer out-of-the-box toString representation and class name

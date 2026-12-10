@@ -213,8 +213,10 @@ class ScopedValueElementTest : TestBase() {
                 delay(1)
                 assertEquals("inner", scopedValue.get())
             }
-            assertTrue(scopedValue.isBound)
-            assertEquals("inner", scopedValue.get())
+            assertFalse(scopedValue.isBound)
+            assertFailsWith(NoSuchElementException::class) {
+                scopedValue.get()
+            }
         }
     }
 
