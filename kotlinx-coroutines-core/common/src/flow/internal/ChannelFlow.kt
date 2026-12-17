@@ -99,7 +99,11 @@ public abstract class ChannelFlow<T>(
         return create(newContext, newCapacity, newOverflow)
     }
 
-    protected abstract fun create(context: CoroutineContext, capacity: Int, onBufferOverflow: BufferOverflow): ChannelFlow<T>
+    protected abstract fun create(
+        context: CoroutineContext,
+        capacity: Int,
+        onBufferOverflow: BufferOverflow
+    ): ChannelFlow<T>
 
     protected abstract suspend fun collectTo(scope: ProducerScope<T>)
 
@@ -193,12 +197,13 @@ internal class ChannelFlowOperatorImpl<T>(
 
 // Now if the underlying collector was accepting concurrent emits, then this one is too
 // todo: we might need to generalize this pattern for "thread-safe" operators that can fuse with channels
-private fun <T> FlowCollector<T>.withUndispatchedContextCollector(emitContext: CoroutineContext): FlowCollector<T> = when (this) {
-    // SendingCollector & NopCollector do not care about the context at all and can be used as is
-    is SendingCollector, is NopCollector -> this
-    // Otherwise just wrap into UndispatchedContextCollector interface implementation
-    else -> UndispatchedContextCollector(this, emitContext)
-}
+private fun <T> FlowCollector<T>.withUndispatchedContextCollector(emitContext: CoroutineContext): FlowCollector<T> =
+    when (this) {
+        // SendingCollector & NopCollector do not care about the context at all and can be used as is
+        is SendingCollector, is NopCollector -> this
+        // Otherwise just wrap into UndispatchedContextCollector interface implementation
+        else -> UndispatchedContextCollector(this, emitContext)
+    }
 
 private class UndispatchedContextCollector<T>(
     downstream: FlowCollector<T>,
@@ -217,8 +222,8 @@ internal suspend fun <T, V> withContextUndispatched(
     value: V,
     countOrElement: Any = threadContextElements(newContext), // can be precomputed for speed
     block: suspend (V) -> T
-): T = withCoroutineContext(newContext, countOrElement) {
-    suspendCoroutineUninterceptedOrReturn { uCont ->
+): T = suspendCoroutineUninterceptedOrReturn { uCont ->
+    withCoroutineContext(newContext, countOrElement) {
         block.startCoroutineUninterceptedOrReturn(value, StackFrameContinuation(uCont, newContext))
     }
 }
